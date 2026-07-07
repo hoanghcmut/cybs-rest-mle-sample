@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CyberSource MLE Token Management Lab</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">CYBERSOURCE SDK • LOCAL LEARNING LAB</p>
+        <h1>Tokenize + Payment Credentials with MLE</h1>
+        <p class="lede">Inspect the request journey for two Token Management operations: plain JSON → compact JWE → JWT body digest → CyberSource REST response.</p>
+      </div>
+      <div class="badge">Local / test data only</div>
+    </header>
+
+    <section class="notice">
+      <strong>Development trace is intentionally unredacted.</strong>
+      Use sandbox credentials and test data only. The trace stays in browser memory for the current request and is not written to a log file.
+    </section>
+
+    <section class="grid top-grid">
+      <article class="card">
+        <div class="card-heading">
+          <div>
+            <p class="section-label">01 · Authentication</p>
+            <h2>Choose JWT mode</h2>
+          </div>
+          <span id="environmentPill" class="pill">Loading…</span>
+        </div>
+        <label class="field-label" for="authMode">Authentication mode</label>
+        <select id="authMode">
+          <option value="JWT_SHARED_SECRET">JWT Shared Secret (HTTP credentials)</option>
+          <option value="JWT_P12">JWT P12 certificate</option>
+        </select>
+        <div id="modeStatus" class="mode-status"></div>
+        <label class="checkbox-row">
+          <input id="responseMleEnabled" type="checkbox" />
+          <span>Request platform Response MLE and let SDK decrypt <code>encryptedResponse</code></span>
+        </label>
+        <p id="responseMleHint" class="muted">Response MLE availability is loading.</p>
+      </article>
+
+      <article class="card flow-card" aria-labelledby="sdk-flow-title">
+        <p class="section-label">How the request is built</p>
+        <h2 id="sdk-flow-title">What the SDK does</h2>
+        <ol class="flow-list">
+          <li><span class="flow-number">1</span><div class="flow-copy"><strong>Keep authentication material server-side</strong><p>Read the shared secret or P12 private key only in Node.js.</p></div></li>
+          <li><span class="flow-number">2</span><div class="flow-copy"><strong>Resolve the selected operation</strong><p>Build the fixed target URL. Payment Credentials inserts the entered <code>tokenId</code> as a safely encoded path segment.</p></div></li>
+          <li><span class="flow-number">3</span><div class="flow-copy"><strong>Encrypt the plain payload</strong><p>Create a compact JWE and wrap it as <code>encryptedRequest</code>.</p></div></li>
+          <li><span class="flow-number">4</span><div class="flow-copy"><strong>Create the signed JWT</strong><p>Its <code>digest</code> is calculated from the encrypted HTTP body.</p></div></li>
+          <li><span class="flow-number">5</span><div class="flow-copy"><strong>Handle the endpoint-specific response</strong><p>Payment Credentials v3 returns <code>application/jose</code>. This lab can decrypt that compact JWE on Node.js with a separately configured private key.</p></div></li>
+        </ol>
+      </article>
+    </section>
+
+    <section class="card request-card">
+      <div class="card-heading">
+        <div>
+          <p class="section-label">02 · REST request</p>
+          <h2>Focused Token Management endpoints</h2>
+          <p class="muted heading-note">Default target: <code id="defaultTargetUrl">https://apitest.cybersource.com/tms/v2/tokenize</code></p>
+        </div>
+        <button id="loadTokenizePreset" class="button secondary" type="button">Load tokenize preset</button>
+      </div>
+
+      <div class="endpoint-directory">
+        <div>
+          <label class="field-label" for="endpointPicker">MLE-supported endpoint</label>
+          <select id="endpointPicker" aria-describedby="endpointPolicy endpointDirectoryNote"></select>
+        </div>
+        <div id="endpointPolicy" class="endpoint-policy" aria-live="polite"></div>
+      </div>
+      <p id="endpointDirectoryNote" class="muted directory-note"></p>
+
+      <div id="tokenIdField" class="token-id-field is-hidden">
+        <label class="field-label" for="tokenId">Token ID</label>
+        <input id="tokenId" type="text" autocomplete="off" spellcheck="false" placeholder="Paste the token ID returned by Tokenize" aria-describedby="tokenIdHint" />
+        <p id="tokenIdHint" class="muted">Required only for Payment Credentials. It becomes the <code>{tokenId}</code> path segment; it is not added to the JSON request body.</p>
+      </div>
+
+      <div class="request-meta">
+        <div>
+          <label class="field-label" for="method">Method</label>
+          <input id="method" value="POST" readonly class="locked-path" />
+        </div>
+        <div class="endpoint-field">
+          <label class="field-label" for="endpointUrl">Target URL</label>
+          <input id="endpointUrl" value="https://apitest.cybersource.com/tms/v2/tokenize" readonly class="locked-path" spellcheck="false" aria-describedby="targetUrlHint" />
+        </div>
+      </div>
+      <p id="methodHint" class="muted method-hint"></p>
+      <p id="targetUrlHint" class="muted target-url-hint"></p>
+
+      <label class="field-label" for="payload">Plain JSON payload</label>
+      <textarea id="payload" spellcheck="false"></textarea>
+      <div class="action-row">
+        <p class="muted">The browser may choose only the two supported operations. The server rebuilds the target from the endpoint definition and <code>CYBS_RUN_ENVIRONMENT</code>; it does not accept a custom URL or method.</p>
+        <button id="sendButton" class="button primary" type="button">Run MLE request</button>
+      </div>
+      <p id="formError" class="form-error" aria-live="polite"></p>
+    </section>
+
+    <section class="card jose-decryption-card" aria-labelledby="jose-decryption-title">
+      <div class="card-heading">
+        <div>
+          <p class="section-label">03 · application/jose decryption</p>
+          <h2 id="jose-decryption-title">Decrypt a Payment Credentials response</h2>
+          <p class="muted heading-note">Paste the raw compact JWE or the JSON envelope <code>{ "response": "&lt;compact JWE&gt;" }</code>. The private key is read only by Node.js from <code>resources/</code>.</p>
+        </div>
+        <span id="joseKeyStatus" class="pill subtle">Checking key…</span>
+      </div>
+      <div class="jose-decryption-grid">
+        <div>
+          <label class="field-label" for="joseResponseInput">Response payload / compact JWE</label>
+          <textarea id="joseResponseInput" class="jose-response-input" spellcheck="false" placeholder='Paste eyJ... or { "response": "eyJ..." }'></textarea>
+          <p class="muted jwe-input-hint">When the request trace receives a JWE response, this field is populated automatically. The private key never leaves the server.</p>
+        </div>
+        <div class="jose-decryption-actions">
+          <p id="joseKeyHint" class="muted">Loading decryption-key status.</p>
+          <button id="decryptJoseButton" class="button secondary" type="button">Decrypt JWE response</button>
+          <p id="joseDecryptError" class="form-error" aria-live="polite"></p>
+        </div>
+      </div>
+      <pre id="joseDecryptionResult" class="jose-decryption-result is-hidden" aria-live="polite"></pre>
+    </section>
+
+    <section class="results-heading">
+      <div>
+        <p class="section-label">04 · Execution trace</p>
+        <h2>Step-by-step SDK output</h2>
+      </div>
+      <span id="resultStatus" class="pill subtle">Waiting for a request</span>
+    </section>
+    <section id="trace" class="trace empty-state">
+      Complete the configuration and run a request to inspect the JWE envelope, JWT claims, HTTP headers, and response.
+    </section>
+  </main>
+  <template id="stepTemplate">
+    <article class="trace-step">
+      <div class="step-mark"></div>
+      <div class="step-body"><div class="step-title-row"><h3></h3><span class="step-state"></span></div><pre></pre></div>
+    </article>
+  </template>
+  <script src="/app.js"></script>
+</body>
+</html>
